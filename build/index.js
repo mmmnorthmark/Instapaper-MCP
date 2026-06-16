@@ -17,6 +17,7 @@ const MAX_DESCRIPTION_LENGTH = readPositiveIntEnv('INSTAPAPER_MAX_DESCRIPTION_LE
 const MAX_PRIVATE_CONTENT_LENGTH = readPositiveIntEnv('INSTAPAPER_MAX_PRIVATE_CONTENT_LENGTH', 200000);
 const MAX_HIGHLIGHT_TEXT_LENGTH = readPositiveIntEnv('INSTAPAPER_MAX_HIGHLIGHT_TEXT_LENGTH', 5000);
 const MAX_SOURCE_LABEL_LENGTH = readPositiveIntEnv('INSTAPAPER_MAX_SOURCE_LABEL_LENGTH', 80);
+const INSTAPAPER_REQUEST_TIMEOUT_MS = readPositiveIntEnv('INSTAPAPER_REQUEST_TIMEOUT_MS', 15000);
 function readPositiveIntEnv(name, defaultValue) {
     const rawValue = process.env[name];
     if (!rawValue)
@@ -155,6 +156,7 @@ const client = new InstapaperClient({
     consumerSecret: process.env.INSTAPAPER_CONSUMER_SECRET,
     username: process.env.INSTAPAPER_USERNAME,
     password: process.env.INSTAPAPER_PASSWORD,
+    requestTimeoutMs: INSTAPAPER_REQUEST_TIMEOUT_MS,
 });
 // Create MCP server
 const server = new Server({

@@ -3,6 +3,7 @@ interface InstapaperCredentials {
     consumerSecret: string;
     username: string;
     password: string;
+    requestTimeoutMs?: number;
 }
 interface Bookmark {
     bookmark_id: number;
@@ -36,6 +37,7 @@ export declare class InstapaperClient {
     private oauthToken?;
     private oauthTokenSecret?;
     private baseUrl;
+    private requestTimeoutMs;
     constructor(credentials: InstapaperCredentials);
     /**
      * Authenticate with Instapaper using xAuth to get OAuth tokens
@@ -141,6 +143,12 @@ export declare class InstapaperClient {
      * Make an authenticated request to Instapaper API
      */
     private makeAuthenticatedRequest;
+    /**
+     * Send a form request with a fixed timeout so MCP calls cannot hang forever.
+     */
+    private postForm;
+    private logDebugError;
+    private redactSecrets;
     /**
      * Generate OAuth 1.0a signature and parameters
      */

@@ -6,6 +6,7 @@ interface InstapaperCredentials {
   consumerSecret: string;
   username: string;
   password: string;
+  requestTimeoutMs?: number;
 }
 
 interface OAuthTokens {
@@ -48,12 +49,14 @@ export class InstapaperClient {
   private oauthToken?: string;
   private oauthTokenSecret?: string;
   private baseUrl = 'https://www.instapaper.com/api/1';
+  private requestTimeoutMs: number;
 
   constructor(credentials: InstapaperCredentials) {
     this.consumerKey = credentials.consumerKey;
     this.consumerSecret = credentials.consumerSecret;
     this.username = credentials.username;
     this.password = credentials.password;
+    this.requestTimeoutMs = credentials.requestTimeoutMs || 15000;
   }
 
   /**
@@ -69,13 +72,7 @@ export class InstapaperClient {
     const url = `${this.baseUrl}/oauth/access_token`;
     const oauthParams = this.generateOAuthParams(url, 'POST', params);
     
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: oauthParams.toString(),
-    });
+    const response = await this.postForm(url, oauthParams);
 
     if (!response.ok) {
       throw new Error(`Authentication failed: ${response.statusText}`);
@@ -373,17 +370,12 @@ export class InstapaperClient {
       tokenSecret: this.oauthTokenSecret!,
     });
 
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: oauthParams.toString(),
-    });
+    const response = await this.postForm(url, oauthParams);
 
     if (!response.ok) {
       const error = await response.text();
-      throw new Error(`API request failed: ${response.statusText} - ${error}`);
+      this.logDebugError('Instapaper API request failed', error);
+      throw new Error(`API request failed: ${response.status} ${response.statusText}`);
     }
 
     const contentType = response.headers.get('content-type');
@@ -392,6 +384,61 @@ export class InstapaperClient {
     } else {
       return await response.text();
     }
+  }
+
+  /**
+   * Send a form request with a fixed timeout so MCP calls cannot hang forever.
+   */
+  private async postForm(url: string, body: URLSearchParams) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), this.requestTimeoutMs);
+
+    try {
+      return await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: body.toString(),
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') {
+        throw new Error(`Instapaper request timed out after ${this.requestTimeoutMs}ms`);
+      }
+
+      throw error;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  private logDebugError(message: string, detail: string): void {
+    if (process.env.INSTAPAPER_DEBUG_ERRORS !== 'true') {
+      return;
+    }
+
+    console.error(message, this.redactSecrets(detail));
+  }
+
+  private redactSecrets(value: string): string {
+    const secrets = [
+      [this.consumerKey, '[REDACTED_CONSUMER_KEY]'],
+      [this.consumerSecret, '[REDACTED_CONSUMER_SECRET]'],
+      [this.username, '[REDACTED_USERNAME]'],
+      [this.password, '[REDACTED_PASSWORD]'],
+      [this.oauthToken, '[REDACTED_OAUTH_TOKEN]'],
+      [this.oauthTokenSecret, '[REDACTED_OAUTH_TOKEN_SECRET]'],
+    ] as const;
+
+    let redacted = value;
+    for (const [secret, replacement] of secrets) {
+      if (secret) {
+        redacted = redacted.replaceAll(secret, replacement);
+      }
+    }
+
+    return redacted;
   }
 
   /**
