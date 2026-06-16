@@ -28,6 +28,8 @@ const MAX_PRIVATE_CONTENT_LENGTH = readPositiveIntEnv('INSTAPAPER_MAX_PRIVATE_CO
 const MAX_HIGHLIGHT_TEXT_LENGTH = readPositiveIntEnv('INSTAPAPER_MAX_HIGHLIGHT_TEXT_LENGTH', 5000);
 const MAX_SOURCE_LABEL_LENGTH = readPositiveIntEnv('INSTAPAPER_MAX_SOURCE_LABEL_LENGTH', 80);
 const INSTAPAPER_REQUEST_TIMEOUT_MS = readPositiveIntEnv('INSTAPAPER_REQUEST_TIMEOUT_MS', 15000);
+const MAX_ARTICLE_CONTENT_LENGTH = readPositiveIntEnv('INSTAPAPER_MAX_ARTICLE_CONTENT_LENGTH', 100000);
+const ENABLE_ARCHIVE_RESOURCE = process.env.INSTAPAPER_ENABLE_ARCHIVE_RESOURCE === 'true';
 
 function readPositiveIntEnv(name: string, defaultValue: number): number {
   const rawValue = process.env[name];
@@ -183,6 +185,47 @@ async function runLimited<T, R>(
   const workerCount = Math.min(limit, items.length);
   await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
   return results;
+}
+
+function summarizeBookmark(bookmark: any): Record<string, unknown> {
+  return {
+    bookmark_id: bookmark.bookmark_id,
+    title: bookmark.title,
+    url: bookmark.url,
+    description: bookmark.description,
+    time: bookmark.time,
+    starred: bookmark.starred,
+    folder: bookmark.folder,
+    progress: bookmark.progress,
+    private_source: bookmark.private_source,
+  };
+}
+
+function summarizeBookmarks(bookmarks: any[]): Array<Record<string, unknown>> {
+  return bookmarks.map(summarizeBookmark);
+}
+
+function truncateText(text: string, maxLength: number): {
+  text: string;
+  truncated: boolean;
+  originalLength: number;
+  returnedLength: number;
+} {
+  if (text.length <= maxLength) {
+    return {
+      text,
+      truncated: false,
+      originalLength: text.length,
+      returnedLength: text.length,
+    };
+  }
+
+  return {
+    text: text.slice(0, maxLength),
+    truncated: true,
+    originalLength: text.length,
+    returnedLength: maxLength,
+  };
 }
 
 // Validate required environment variables
@@ -765,7 +808,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
               text: JSON.stringify(
                 {
                   total: bookmarks.length,
-                  bookmarks,
+                  bookmarks: summarizeBookmarks(bookmarks),
                 },
                 null,
                 2
@@ -787,9 +830,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
               type: 'text',
               text: JSON.stringify({
                 success: true,
-                bookmark_id: bookmark.bookmark_id,
-                title: bookmark.title,
-                url: bookmark.url,
+                bookmark: summarizeBookmark(bookmark),
               }, null, 2),
             },
           ],
@@ -810,8 +851,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
               text: JSON.stringify({
                 success: true,
                 bookmark_id: bookmark.bookmark_id,
-                title: bookmark.title,
-                private_source: bookmark.private_source,
+                bookmark: summarizeBookmark(bookmark),
                 message: 'Private bookmark saved successfully',
               }, null, 2),
             },
@@ -837,7 +877,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           content: [
             {
               type: 'text',
-              text: JSON.stringify({ success: true, bookmark }, null, 2),
+              text: JSON.stringify({ success: true, bookmark: summarizeBookmark(bookmark) }, null, 2),
             },
           ],
         };
@@ -849,7 +889,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           content: [
             {
               type: 'text',
-              text: JSON.stringify({ success: true, bookmark }, null, 2),
+              text: JSON.stringify({ success: true, bookmark: summarizeBookmark(bookmark) }, null, 2),
             },
           ],
         };
@@ -861,7 +901,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           content: [
             {
               type: 'text',
-              text: JSON.stringify({ success: true, bookmark }, null, 2),
+              text: JSON.stringify({ success: true, bookmark: summarizeBookmark(bookmark) }, null, 2),
             },
           ],
         };
@@ -873,7 +913,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           content: [
             {
               type: 'text',
-              text: JSON.stringify({ success: true, bookmark }, null, 2),
+              text: JSON.stringify({ success: true, bookmark: summarizeBookmark(bookmark) }, null, 2),
             },
           ],
         };
@@ -888,7 +928,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           content: [
             {
               type: 'text',
-              text: JSON.stringify({ success: true, bookmark }, null, 2),
+              text: JSON.stringify({ success: true, bookmark: summarizeBookmark(bookmark) }, null, 2),
             },
           ],
         };
@@ -1237,7 +1277,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 {
                   query: typedArgs.query,
                   results: filtered.length,
-                  bookmarks: filtered,
+                  bookmarks: summarizeBookmarks(filtered),
                 },
                 null,
                 2
@@ -1248,12 +1288,15 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
 
       case 'get_article_content': {
-        const content = await client.getArticleText(requirePositiveInteger(typedArgs, 'bookmark_id'));
+        const content = truncateText(
+          await client.getArticleText(requirePositiveInteger(typedArgs, 'bookmark_id')),
+          MAX_ARTICLE_CONTENT_LENGTH
+        );
         return {
           content: [
             {
               type: 'text',
-              text: content,
+              text: JSON.stringify(content, null, 2),
             },
           ],
         };
@@ -1261,12 +1304,12 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
       case 'get_articles_content_bulk': {
         const bookmarkIds = requireBookmarkIds(typedArgs, MAX_BULK_CONTENT_ITEMS);
-        const results: Record<number, { content: string } | { error: string }> = {};
+        const results: Record<number, ReturnType<typeof truncateText> | { error: string }> = {};
 
         await runLimited(bookmarkIds, MAX_CONCURRENCY, async (id) => {
           try {
-            const content = await client.getArticleText(id);
-            results[id] = { content };
+            const content = truncateText(await client.getArticleText(id), MAX_ARTICLE_CONTENT_LENGTH);
+            results[id] = content;
           } catch (error) {
             results[id] = {
               error: error instanceof Error ? error.message : 'Unknown error',
@@ -1281,7 +1324,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
               text: JSON.stringify(
                 {
                   total: bookmarkIds.length,
-                  fetched: Object.values(results).filter((r) => 'content' in r).length,
+                  fetched: Object.values(results).filter((r) => !('error' in r)).length,
                   failed: Object.values(results).filter((r) => 'error' in r).length,
                   articles: results,
                 },
@@ -1315,33 +1358,38 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
  * RESOURCES - Data Claude can read
  */
 server.setRequestHandler(ListResourcesRequestSchema, async () => {
+  const resources = [
+    {
+      uri: 'instapaper://bookmarks/unread',
+      name: 'Unread Bookmarks',
+      description: 'Unread article metadata in your Instapaper account',
+      mimeType: 'application/json',
+    },
+    {
+      uri: 'instapaper://bookmarks/starred',
+      name: 'Starred Bookmarks',
+      description: 'Starred article metadata',
+      mimeType: 'application/json',
+    },
+    {
+      uri: 'instapaper://folders',
+      name: 'Folders',
+      description: 'List of all folders',
+      mimeType: 'application/json',
+    },
+  ];
+
+  if (ENABLE_ARCHIVE_RESOURCE) {
+    resources.splice(1, 0, {
+      uri: 'instapaper://bookmarks/archive',
+      name: 'Archived Bookmarks',
+      description: 'Archived article metadata',
+      mimeType: 'application/json',
+    });
+  }
+
   return {
-    resources: [
-      {
-        uri: 'instapaper://bookmarks/unread',
-        name: 'Unread Bookmarks',
-        description: 'All unread articles in your Instapaper account',
-        mimeType: 'application/json',
-      },
-      {
-        uri: 'instapaper://bookmarks/archive',
-        name: 'Archived Bookmarks',
-        description: 'All archived articles',
-        mimeType: 'application/json',
-      },
-      {
-        uri: 'instapaper://bookmarks/starred',
-        name: 'Starred Bookmarks',
-        description: 'All starred articles',
-        mimeType: 'application/json',
-      },
-      {
-        uri: 'instapaper://folders',
-        name: 'Folders',
-        description: 'List of all folders',
-        mimeType: 'application/json',
-      },
-    ],
+    resources,
   };
 });
 
@@ -1356,20 +1404,23 @@ server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
           {
             uri,
             mimeType: 'application/json',
-            text: JSON.stringify(bookmarks, null, 2),
+            text: JSON.stringify(summarizeBookmarks(bookmarks), null, 2),
           },
         ],
       };
     }
 
     if (uri === 'instapaper://bookmarks/archive') {
+      if (!ENABLE_ARCHIVE_RESOURCE) {
+        throw new Error('Archive resource is disabled');
+      }
       const bookmarks = await client.listBookmarks({ folder: 'archive' });
       return {
         contents: [
           {
             uri,
             mimeType: 'application/json',
-            text: JSON.stringify(bookmarks, null, 2),
+            text: JSON.stringify(summarizeBookmarks(bookmarks), null, 2),
           },
         ],
       };
@@ -1382,7 +1433,7 @@ server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
           {
             uri,
             mimeType: 'application/json',
-            text: JSON.stringify(bookmarks, null, 2),
+            text: JSON.stringify(summarizeBookmarks(bookmarks), null, 2),
           },
         ],
       };
@@ -1413,7 +1464,7 @@ server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
           {
             uri,
             mimeType: 'application/json',
-            text: JSON.stringify(bookmarks, null, 2),
+            text: JSON.stringify(summarizeBookmarks(bookmarks), null, 2),
           },
         ],
       };
@@ -1429,13 +1480,13 @@ server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
       if (!Number.isSafeInteger(bookmarkId) || bookmarkId < 1) {
         throw new Error('Article resource requires a positive bookmark ID');
       }
-      const text = await client.getArticleText(bookmarkId);
+      const text = truncateText(await client.getArticleText(bookmarkId), MAX_ARTICLE_CONTENT_LENGTH);
       return {
         contents: [
           {
             uri,
-            mimeType: 'text/plain',
-            text,
+            mimeType: 'application/json',
+            text: JSON.stringify(text, null, 2),
           },
         ],
       };
