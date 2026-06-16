@@ -14,10 +14,10 @@
     "inspector": "npx @modelcontextprotocol/inspector build/index.js"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.0.0",
+    "@modelcontextprotocol/sdk": "^1.29.0",
     "dotenv": "^16.4.5",
-    "oauth-1.0a": "^2.2.6",
-    "node-fetch": "^3.3.2"
+    "node-fetch": "^3.3.2",
+    "oauth-1.0a": "^2.2.6"
   },
   "devDependencies": {
     "@types/node": "^20.11.24",
