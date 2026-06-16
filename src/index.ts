@@ -30,6 +30,8 @@ const MAX_SOURCE_LABEL_LENGTH = readPositiveIntEnv('INSTAPAPER_MAX_SOURCE_LABEL_
 const INSTAPAPER_REQUEST_TIMEOUT_MS = readPositiveIntEnv('INSTAPAPER_REQUEST_TIMEOUT_MS', 15000);
 const MAX_ARTICLE_CONTENT_LENGTH = readPositiveIntEnv('INSTAPAPER_MAX_ARTICLE_CONTENT_LENGTH', 100000);
 const ENABLE_ARCHIVE_RESOURCE = process.env.INSTAPAPER_ENABLE_ARCHIVE_RESOURCE === 'true';
+const ENABLE_DESTRUCTIVE_TOOLS = process.env.INSTAPAPER_ENABLE_DESTRUCTIVE_TOOLS === 'true';
+const DESTRUCTIVE_TOOL_NAMES = new Set(['delete_bookmark', 'delete_folder', 'delete_highlight']);
 
 function readPositiveIntEnv(name: string, defaultValue: number): number {
   const rawValue = process.env[name];
@@ -228,6 +230,12 @@ function truncateText(text: string, maxLength: number): {
   };
 }
 
+function assertDestructiveToolsEnabled(toolName: string): void {
+  if (!ENABLE_DESTRUCTIVE_TOOLS) {
+    throw new Error(`${toolName} is disabled. Set INSTAPAPER_ENABLE_DESTRUCTIVE_TOOLS=true to enable destructive tools.`);
+  }
+}
+
 // Validate required environment variables
 const requiredEnvVars = [
   'INSTAPAPER_CONSUMER_KEY',
@@ -271,8 +279,7 @@ const server = new Server(
  * Organized by frequency of use for optimal LLM discovery
  */
 server.setRequestHandler(ListToolsRequestSchema, async () => {
-  return {
-    tools: [
+  const tools = [
       // ========== DISCOVERY & READING (Most Frequently Used) ==========
       {
         name: 'list_bookmarks',
@@ -785,7 +792,12 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
           required: ['bookmark_id'],
         },
       },
-    ],
+    ];
+
+  return {
+    tools: ENABLE_DESTRUCTIVE_TOOLS
+      ? tools
+      : tools.filter((tool) => !DESTRUCTIVE_TOOL_NAMES.has(tool.name)),
   };
 });
 
@@ -860,6 +872,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
 
       case 'delete_bookmark': {
+        assertDestructiveToolsEnabled(name);
         await client.deleteBookmark(requirePositiveInteger(typedArgs, 'bookmark_id'));
         return {
           content: [
@@ -1180,6 +1193,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
 
       case 'delete_folder': {
+        assertDestructiveToolsEnabled(name);
         await client.deleteFolder(requirePositiveInteger(typedArgs, 'folder_id'));
         return {
           content: [
@@ -1243,6 +1257,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
 
       case 'delete_highlight': {
+        assertDestructiveToolsEnabled(name);
         await client.deleteHighlight(requirePositiveInteger(typedArgs, 'highlight_id'));
         return {
           content: [
