@@ -22,6 +22,7 @@ const MAX_ARTICLE_CONTENT_LENGTH = readPositiveIntEnv('INSTAPAPER_MAX_ARTICLE_CO
 const ENABLE_ARCHIVE_RESOURCE = process.env.INSTAPAPER_ENABLE_ARCHIVE_RESOURCE === 'true';
 const ENABLE_DESTRUCTIVE_TOOLS = process.env.INSTAPAPER_ENABLE_DESTRUCTIVE_TOOLS === 'true';
 const DESTRUCTIVE_TOOL_NAMES = new Set(['delete_bookmark', 'delete_folder', 'delete_highlight']);
+const SENSITIVE_PRIVATE_SOURCE_LABELS = new Set(['email', 'slack', 'notebook', 'clipped-text']);
 function readPositiveIntEnv(name, defaultValue) {
     const rawValue = process.env[name];
     if (!rawValue)
@@ -177,6 +178,11 @@ function truncateText(text, maxLength) {
 function assertDestructiveToolsEnabled(toolName) {
     if (!ENABLE_DESTRUCTIVE_TOOLS) {
         throw new Error(`${toolName} is disabled. Set INSTAPAPER_ENABLE_DESTRUCTIVE_TOOLS=true to enable destructive tools.`);
+    }
+}
+function assertSensitivePrivateUploadConfirmed(sourceLabel, args) {
+    if (SENSITIVE_PRIVATE_SOURCE_LABELS.has(sourceLabel.toLowerCase()) && args.confirm_sensitive !== true) {
+        throw new Error(`Private bookmark source "${sourceLabel}" may contain sensitive content. Set confirm_sensitive=true to upload it to Instapaper.`);
     }
 }
 // Validate required environment variables
@@ -370,6 +376,10 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
                         type: 'string',
                         description: 'Source label for this private bookmark (e.g., "email", "notebook", "slack", "clipped-text")',
                         maxLength: MAX_SOURCE_LABEL_LENGTH,
+                    },
+                    confirm_sensitive: {
+                        type: 'boolean',
+                        description: 'Required when source_label is email, notebook, slack, or clipped-text to confirm upload of potentially sensitive content to Instapaper',
                     },
                     folder_id: {
                         type: 'number',
@@ -773,10 +783,12 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 };
             }
             case 'add_private_bookmark': {
+                const sourceLabel = requireString(typedArgs, 'source_label', MAX_SOURCE_LABEL_LENGTH);
+                assertSensitivePrivateUploadConfirmed(sourceLabel, typedArgs);
                 const bookmark = await client.addPrivateBookmark(requireString(typedArgs, 'content', MAX_PRIVATE_CONTENT_LENGTH), {
                     title: optionalString(typedArgs, 'title', MAX_TITLE_LENGTH),
                     description: optionalString(typedArgs, 'description', MAX_DESCRIPTION_LENGTH),
-                    source_label: requireString(typedArgs, 'source_label', MAX_SOURCE_LABEL_LENGTH),
+                    source_label: sourceLabel,
                     folder_id: optionalPositiveInteger(typedArgs, 'folder_id'),
                 });
                 return {
