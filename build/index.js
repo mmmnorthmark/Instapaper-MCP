@@ -6,6 +6,137 @@ import { InstapaperClient } from './instapaper-client.js';
 import * as dotenv from 'dotenv';
 // Load environment variables
 dotenv.config();
+const MAX_LIST_LIMIT = 500;
+const DEFAULT_LIST_LIMIT = 25;
+const MAX_BULK_ITEMS = readPositiveIntEnv('INSTAPAPER_MAX_BULK_ITEMS', 25);
+const MAX_BULK_CONTENT_ITEMS = readPositiveIntEnv('INSTAPAPER_MAX_BULK_CONTENT_ITEMS', 5);
+const MAX_CONCURRENCY = readPositiveIntEnv('INSTAPAPER_MAX_CONCURRENCY', 5);
+const MAX_QUERY_LENGTH = readPositiveIntEnv('INSTAPAPER_MAX_QUERY_LENGTH', 200);
+const MAX_TITLE_LENGTH = readPositiveIntEnv('INSTAPAPER_MAX_TITLE_LENGTH', 500);
+const MAX_DESCRIPTION_LENGTH = readPositiveIntEnv('INSTAPAPER_MAX_DESCRIPTION_LENGTH', 2000);
+const MAX_PRIVATE_CONTENT_LENGTH = readPositiveIntEnv('INSTAPAPER_MAX_PRIVATE_CONTENT_LENGTH', 200000);
+const MAX_HIGHLIGHT_TEXT_LENGTH = readPositiveIntEnv('INSTAPAPER_MAX_HIGHLIGHT_TEXT_LENGTH', 5000);
+const MAX_SOURCE_LABEL_LENGTH = readPositiveIntEnv('INSTAPAPER_MAX_SOURCE_LABEL_LENGTH', 80);
+function readPositiveIntEnv(name, defaultValue) {
+    const rawValue = process.env[name];
+    if (!rawValue)
+        return defaultValue;
+    const value = Number(rawValue);
+    if (!Number.isSafeInteger(value) || value < 1) {
+        throw new Error(`${name} must be a positive integer`);
+    }
+    return value;
+}
+function getArguments(args) {
+    if (!args || typeof args !== 'object' || Array.isArray(args)) {
+        return {};
+    }
+    return args;
+}
+function optionalString(args, key, maxLength) {
+    const value = args[key];
+    if (value === undefined || value === null)
+        return undefined;
+    if (typeof value !== 'string') {
+        throw new Error(`${key} must be a string`);
+    }
+    if (value.length > maxLength) {
+        throw new Error(`${key} must be ${maxLength} characters or fewer`);
+    }
+    return value;
+}
+function requireString(args, key, maxLength) {
+    const value = optionalString(args, key, maxLength);
+    if (!value) {
+        throw new Error(`${key} is required`);
+    }
+    return value;
+}
+function requireUrl(args, key) {
+    const value = requireString(args, key, 4000);
+    let parsed;
+    try {
+        parsed = new URL(value);
+    }
+    catch {
+        throw new Error(`${key} must be a valid URL`);
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new Error(`${key} must use http or https`);
+    }
+    return value;
+}
+function optionalFolder(args, key) {
+    const value = optionalString(args, key, 120);
+    if (!value)
+        return undefined;
+    if (!/^(unread|archive|starred|\d+)$/.test(value)) {
+        throw new Error(`${key} must be unread, archive, starred, or a numeric folder ID`);
+    }
+    return value;
+}
+function requirePositiveInteger(args, key) {
+    const value = args[key];
+    if (!Number.isSafeInteger(value) || value < 1) {
+        throw new Error(`${key} must be a positive integer`);
+    }
+    return value;
+}
+function optionalPositiveInteger(args, key) {
+    const value = args[key];
+    if (value === undefined || value === null)
+        return undefined;
+    return requirePositiveInteger(args, key);
+}
+function optionalListLimit(args) {
+    const value = args.limit;
+    if (value === undefined || value === null)
+        return DEFAULT_LIST_LIMIT;
+    if (!Number.isSafeInteger(value) || value < 1 || value > MAX_LIST_LIMIT) {
+        throw new Error(`limit must be an integer from 1 to ${MAX_LIST_LIMIT}`);
+    }
+    return value;
+}
+function requireProgress(args) {
+    const value = args.progress;
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) {
+        throw new Error('progress must be a finite number from 0 to 1');
+    }
+    return value;
+}
+function requireBookmarkIds(args, maxItems) {
+    const value = args.bookmark_ids;
+    if (!Array.isArray(value)) {
+        throw new Error('bookmark_ids must be an array');
+    }
+    if (value.length < 1) {
+        throw new Error('bookmark_ids must contain at least one ID');
+    }
+    if (value.length > maxItems) {
+        throw new Error(`bookmark_ids must contain ${maxItems} IDs or fewer`);
+    }
+    const deduped = Array.from(new Set(value));
+    for (const id of deduped) {
+        if (!Number.isSafeInteger(id) || id < 1) {
+            throw new Error('bookmark_ids must contain only positive integers');
+        }
+    }
+    return deduped;
+}
+async function runLimited(items, limit, worker) {
+    const results = [];
+    let nextIndex = 0;
+    async function runWorker() {
+        while (nextIndex < items.length) {
+            const currentIndex = nextIndex;
+            nextIndex += 1;
+            results[currentIndex] = await worker(items[currentIndex]);
+        }
+    }
+    const workerCount = Math.min(limit, items.length);
+    await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+    return results;
+}
 // Validate required environment variables
 const requiredEnvVars = [
     'INSTAPAPER_CONSUMER_KEY',
@@ -58,7 +189,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
                             type: 'number',
                             description: 'Maximum number of bookmarks to return (1-500, default 25)',
                             minimum: 1,
-                            maximum: 500,
+                            maximum: MAX_LIST_LIMIT,
                         },
                         have: {
                             type: 'string',
@@ -77,6 +208,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
                         query: {
                             type: 'string',
                             description: 'Search query',
+                            maxLength: MAX_QUERY_LENGTH,
                         },
                         folder: {
                             type: 'string',
@@ -86,6 +218,8 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
                             type: 'number',
                             description: 'Maximum number of results (default 25)',
                             default: 25,
+                            minimum: 1,
+                            maximum: MAX_LIST_LIMIT,
                         },
                     },
                     required: ['query'],
@@ -113,8 +247,11 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
                     properties: {
                         bookmark_ids: {
                             type: 'array',
+                            minItems: 1,
+                            maxItems: MAX_BULK_CONTENT_ITEMS,
                             items: {
                                 type: 'number',
+                                minimum: 1,
                             },
                             description: 'Array of bookmark IDs to fetch content for',
                         },
@@ -146,14 +283,17 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
                         url: {
                             type: 'string',
                             description: 'URL of the article to save',
+                            maxLength: 4000,
                         },
                         title: {
                             type: 'string',
                             description: 'Optional title for the bookmark',
+                            maxLength: MAX_TITLE_LENGTH,
                         },
                         description: {
                             type: 'string',
                             description: 'Optional description or notes about the article',
+                            maxLength: MAX_DESCRIPTION_LENGTH,
                         },
                         folder_id: {
                             type: 'number',
@@ -172,18 +312,22 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
                         content: {
                             type: 'string',
                             description: 'HTML content of the private bookmark. Can be plain text or HTML.',
+                            maxLength: MAX_PRIVATE_CONTENT_LENGTH,
                         },
                         title: {
                             type: 'string',
                             description: 'Optional title for the bookmark',
+                            maxLength: MAX_TITLE_LENGTH,
                         },
                         description: {
                             type: 'string',
                             description: 'Optional description or notes',
+                            maxLength: MAX_DESCRIPTION_LENGTH,
                         },
                         source_label: {
                             type: 'string',
                             description: 'Source label for this private bookmark (e.g., "email", "notebook", "slack", "clipped-text")',
+                            maxLength: MAX_SOURCE_LABEL_LENGTH,
                         },
                         folder_id: {
                             type: 'number',
@@ -275,8 +419,11 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
                     properties: {
                         bookmark_ids: {
                             type: 'array',
+                            minItems: 1,
+                            maxItems: MAX_BULK_ITEMS,
                             items: {
                                 type: 'number',
+                                minimum: 1,
                             },
                             description: 'Array of bookmark IDs to move',
                         },
@@ -296,8 +443,11 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
                     properties: {
                         bookmark_ids: {
                             type: 'array',
+                            minItems: 1,
+                            maxItems: MAX_BULK_ITEMS,
                             items: {
                                 type: 'number',
+                                minimum: 1,
                             },
                             description: 'Array of bookmark IDs to star',
                         },
@@ -313,8 +463,11 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
                     properties: {
                         bookmark_ids: {
                             type: 'array',
+                            minItems: 1,
+                            maxItems: MAX_BULK_ITEMS,
                             items: {
                                 type: 'number',
+                                minimum: 1,
                             },
                             description: 'Array of bookmark IDs to unstar',
                         },
@@ -330,8 +483,11 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
                     properties: {
                         bookmark_ids: {
                             type: 'array',
+                            minItems: 1,
+                            maxItems: MAX_BULK_ITEMS,
                             items: {
                                 type: 'number',
+                                minimum: 1,
                             },
                             description: 'Array of bookmark IDs to archive',
                         },
@@ -347,8 +503,11 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
                     properties: {
                         bookmark_ids: {
                             type: 'array',
+                            minItems: 1,
+                            maxItems: MAX_BULK_ITEMS,
                             items: {
                                 type: 'number',
+                                minimum: 1,
                             },
                             description: 'Array of bookmark IDs to unarchive',
                         },
@@ -364,8 +523,11 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
                     properties: {
                         bookmark_ids: {
                             type: 'array',
+                            minItems: 1,
+                            maxItems: MAX_BULK_ITEMS,
                             items: {
                                 type: 'number',
+                                minimum: 1,
                             },
                             description: 'Array of bookmark IDs to update',
                         },
@@ -397,6 +559,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
                         title: {
                             type: 'string',
                             description: 'Name of the folder to create',
+                            maxLength: MAX_TITLE_LENGTH,
                         },
                     },
                     required: ['title'],
@@ -424,6 +587,8 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
                     properties: {
                         folder_order: {
                             type: 'array',
+                            minItems: 1,
+                            maxItems: MAX_BULK_ITEMS,
                             items: {
                                 type: 'object',
                                 properties: {
@@ -458,6 +623,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
                         text: {
                             type: 'string',
                             description: 'Text to highlight',
+                            maxLength: MAX_HIGHLIGHT_TEXT_LENGTH,
                         },
                         position: {
                             type: 'number',
@@ -522,13 +688,13 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
     try {
         const { name, arguments: args } = request.params;
-        const typedArgs = args;
+        const typedArgs = getArguments(args);
         switch (name) {
             case 'list_bookmarks': {
                 const bookmarks = await client.listBookmarks({
-                    folder: typedArgs.folder,
-                    limit: typedArgs.limit || 25,
-                    have: typedArgs.have,
+                    folder: optionalFolder(typedArgs, 'folder'),
+                    limit: optionalListLimit(typedArgs),
+                    have: optionalString(typedArgs, 'have', 4000),
                 });
                 return {
                     content: [
@@ -543,10 +709,10 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 };
             }
             case 'add_bookmark': {
-                const bookmark = await client.addBookmark(typedArgs.url, {
-                    title: typedArgs.title,
-                    description: typedArgs.description,
-                    folder_id: typedArgs.folder_id,
+                const bookmark = await client.addBookmark(requireUrl(typedArgs, 'url'), {
+                    title: optionalString(typedArgs, 'title', MAX_TITLE_LENGTH),
+                    description: optionalString(typedArgs, 'description', MAX_DESCRIPTION_LENGTH),
+                    folder_id: optionalPositiveInteger(typedArgs, 'folder_id'),
                 });
                 return {
                     content: [
@@ -563,11 +729,11 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 };
             }
             case 'add_private_bookmark': {
-                const bookmark = await client.addPrivateBookmark(typedArgs.content, {
-                    title: typedArgs.title,
-                    description: typedArgs.description,
-                    source_label: typedArgs.source_label,
-                    folder_id: typedArgs.folder_id,
+                const bookmark = await client.addPrivateBookmark(requireString(typedArgs, 'content', MAX_PRIVATE_CONTENT_LENGTH), {
+                    title: optionalString(typedArgs, 'title', MAX_TITLE_LENGTH),
+                    description: optionalString(typedArgs, 'description', MAX_DESCRIPTION_LENGTH),
+                    source_label: requireString(typedArgs, 'source_label', MAX_SOURCE_LABEL_LENGTH),
+                    folder_id: optionalPositiveInteger(typedArgs, 'folder_id'),
                 });
                 return {
                     content: [
@@ -585,7 +751,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 };
             }
             case 'delete_bookmark': {
-                await client.deleteBookmark(typedArgs.bookmark_id);
+                await client.deleteBookmark(requirePositiveInteger(typedArgs, 'bookmark_id'));
                 return {
                     content: [
                         {
@@ -596,7 +762,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 };
             }
             case 'archive_bookmark': {
-                const bookmark = await client.archiveBookmark(typedArgs.bookmark_id);
+                const bookmark = await client.archiveBookmark(requirePositiveInteger(typedArgs, 'bookmark_id'));
                 return {
                     content: [
                         {
@@ -607,7 +773,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 };
             }
             case 'unarchive_bookmark': {
-                const bookmark = await client.unarchiveBookmark(typedArgs.bookmark_id);
+                const bookmark = await client.unarchiveBookmark(requirePositiveInteger(typedArgs, 'bookmark_id'));
                 return {
                     content: [
                         {
@@ -618,7 +784,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 };
             }
             case 'star_bookmark': {
-                const bookmark = await client.starBookmark(typedArgs.bookmark_id);
+                const bookmark = await client.starBookmark(requirePositiveInteger(typedArgs, 'bookmark_id'));
                 return {
                     content: [
                         {
@@ -629,7 +795,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 };
             }
             case 'unstar_bookmark': {
-                const bookmark = await client.unstarBookmark(typedArgs.bookmark_id);
+                const bookmark = await client.unstarBookmark(requirePositiveInteger(typedArgs, 'bookmark_id'));
                 return {
                     content: [
                         {
@@ -640,7 +806,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 };
             }
             case 'move_bookmark': {
-                const bookmark = await client.moveBookmark(typedArgs.bookmark_id, typedArgs.folder_id);
+                const bookmark = await client.moveBookmark(requirePositiveInteger(typedArgs, 'bookmark_id'), requirePositiveInteger(typedArgs, 'folder_id'));
                 return {
                     content: [
                         {
@@ -651,11 +817,10 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 };
             }
             case 'move_bookmarks_bulk': {
-                const bookmarkIds = typedArgs.bookmark_ids;
-                const folderId = typedArgs.folder_id;
+                const bookmarkIds = requireBookmarkIds(typedArgs, MAX_BULK_ITEMS);
+                const folderId = requirePositiveInteger(typedArgs, 'folder_id');
                 const results = {};
-                // Move bookmarks in parallel
-                const promises = bookmarkIds.map(async (id) => {
+                await runLimited(bookmarkIds, MAX_CONCURRENCY, async (id) => {
                     try {
                         await client.moveBookmark(id, folderId);
                         results[id] = { success: true };
@@ -666,7 +831,6 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                         };
                     }
                 });
-                await Promise.all(promises);
                 return {
                     content: [
                         {
@@ -683,10 +847,9 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 };
             }
             case 'star_bookmarks_bulk': {
-                const bookmarkIds = typedArgs.bookmark_ids;
+                const bookmarkIds = requireBookmarkIds(typedArgs, MAX_BULK_ITEMS);
                 const results = {};
-                // Star bookmarks in parallel
-                const promises = bookmarkIds.map(async (id) => {
+                await runLimited(bookmarkIds, MAX_CONCURRENCY, async (id) => {
                     try {
                         await client.starBookmark(id);
                         results[id] = { success: true };
@@ -697,7 +860,6 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                         };
                     }
                 });
-                await Promise.all(promises);
                 return {
                     content: [
                         {
@@ -713,10 +875,9 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 };
             }
             case 'unstar_bookmarks_bulk': {
-                const bookmarkIds = typedArgs.bookmark_ids;
+                const bookmarkIds = requireBookmarkIds(typedArgs, MAX_BULK_ITEMS);
                 const results = {};
-                // Unstar bookmarks in parallel
-                const promises = bookmarkIds.map(async (id) => {
+                await runLimited(bookmarkIds, MAX_CONCURRENCY, async (id) => {
                     try {
                         await client.unstarBookmark(id);
                         results[id] = { success: true };
@@ -727,7 +888,6 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                         };
                     }
                 });
-                await Promise.all(promises);
                 return {
                     content: [
                         {
@@ -743,10 +903,9 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 };
             }
             case 'archive_bookmarks_bulk': {
-                const bookmarkIds = typedArgs.bookmark_ids;
+                const bookmarkIds = requireBookmarkIds(typedArgs, MAX_BULK_ITEMS);
                 const results = {};
-                // Archive bookmarks in parallel
-                const promises = bookmarkIds.map(async (id) => {
+                await runLimited(bookmarkIds, MAX_CONCURRENCY, async (id) => {
                     try {
                         await client.archiveBookmark(id);
                         results[id] = { success: true };
@@ -757,7 +916,6 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                         };
                     }
                 });
-                await Promise.all(promises);
                 return {
                     content: [
                         {
@@ -773,10 +931,9 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 };
             }
             case 'unarchive_bookmarks_bulk': {
-                const bookmarkIds = typedArgs.bookmark_ids;
+                const bookmarkIds = requireBookmarkIds(typedArgs, MAX_BULK_ITEMS);
                 const results = {};
-                // Unarchive bookmarks in parallel
-                const promises = bookmarkIds.map(async (id) => {
+                await runLimited(bookmarkIds, MAX_CONCURRENCY, async (id) => {
                     try {
                         await client.unarchiveBookmark(id);
                         results[id] = { success: true };
@@ -787,7 +944,6 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                         };
                     }
                 });
-                await Promise.all(promises);
                 return {
                     content: [
                         {
@@ -803,11 +959,10 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 };
             }
             case 'update_read_progress_bulk': {
-                const bookmarkIds = typedArgs.bookmark_ids;
-                const progress = typedArgs.progress;
+                const bookmarkIds = requireBookmarkIds(typedArgs, MAX_BULK_ITEMS);
+                const progress = requireProgress(typedArgs);
                 const results = {};
-                // Update progress for bookmarks in parallel
-                const promises = bookmarkIds.map(async (id) => {
+                await runLimited(bookmarkIds, MAX_CONCURRENCY, async (id) => {
                     try {
                         await client.updateReadProgress(id, progress);
                         results[id] = { success: true };
@@ -818,7 +973,6 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                         };
                     }
                 });
-                await Promise.all(promises);
                 return {
                     content: [
                         {
@@ -835,12 +989,13 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 };
             }
             case 'update_read_progress': {
-                const bookmark = await client.updateReadProgress(typedArgs.bookmark_id, typedArgs.progress);
+                const progress = requireProgress(typedArgs);
+                await client.updateReadProgress(requirePositiveInteger(typedArgs, 'bookmark_id'), progress);
                 return {
                     content: [
                         {
                             type: 'text',
-                            text: JSON.stringify({ success: true, progress: typedArgs.progress }, null, 2),
+                            text: JSON.stringify({ success: true, progress }, null, 2),
                         },
                     ],
                 };
@@ -857,7 +1012,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 };
             }
             case 'create_folder': {
-                const folder = await client.addFolder(typedArgs.title);
+                const folder = await client.addFolder(requireString(typedArgs, 'title', MAX_TITLE_LENGTH));
                 return {
                     content: [
                         {
@@ -868,7 +1023,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 };
             }
             case 'delete_folder': {
-                await client.deleteFolder(typedArgs.folder_id);
+                await client.deleteFolder(requirePositiveInteger(typedArgs, 'folder_id'));
                 return {
                     content: [
                         {
@@ -879,7 +1034,17 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 };
             }
             case 'reorder_folders': {
-                const folderOrder = typedArgs.folder_order;
+                const folderOrderValue = typedArgs.folder_order;
+                if (!Array.isArray(folderOrderValue) || folderOrderValue.length < 1 || folderOrderValue.length > MAX_BULK_ITEMS) {
+                    throw new Error(`folder_order must contain 1 to ${MAX_BULK_ITEMS} entries`);
+                }
+                const folderOrder = folderOrderValue.map((item) => {
+                    const itemArgs = getArguments(item);
+                    return {
+                        folder_id: requirePositiveInteger(itemArgs, 'folder_id'),
+                        position: requirePositiveInteger(itemArgs, 'position'),
+                    };
+                });
                 const folders = await client.reorderFolders(folderOrder);
                 return {
                     content: [
@@ -891,7 +1056,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 };
             }
             case 'add_highlight': {
-                const highlight = await client.addHighlight(typedArgs.bookmark_id, typedArgs.text, typedArgs.position);
+                const highlight = await client.addHighlight(requirePositiveInteger(typedArgs, 'bookmark_id'), requireString(typedArgs, 'text', MAX_HIGHLIGHT_TEXT_LENGTH), requirePositiveInteger(typedArgs, 'position'));
                 return {
                     content: [
                         {
@@ -902,7 +1067,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 };
             }
             case 'list_highlights': {
-                const highlights = await client.listHighlights(typedArgs.bookmark_id);
+                const highlights = await client.listHighlights(requirePositiveInteger(typedArgs, 'bookmark_id'));
                 return {
                     content: [
                         {
@@ -913,7 +1078,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 };
             }
             case 'delete_highlight': {
-                await client.deleteHighlight(typedArgs.highlight_id);
+                await client.deleteHighlight(requirePositiveInteger(typedArgs, 'highlight_id'));
                 return {
                     content: [
                         {
@@ -925,11 +1090,11 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
             }
             case 'search_bookmarks': {
                 const bookmarks = await client.listBookmarks({
-                    folder: typedArgs.folder,
-                    limit: typedArgs.limit || 25,
+                    folder: optionalFolder(typedArgs, 'folder'),
+                    limit: optionalListLimit(typedArgs),
                 });
                 // Simple client-side search (Instapaper API doesn't have built-in search)
-                const query = typedArgs.query.toLowerCase();
+                const query = requireString(typedArgs, 'query', MAX_QUERY_LENGTH).toLowerCase();
                 const filtered = bookmarks.filter((b) => b.title.toLowerCase().includes(query) ||
                     b.url.toLowerCase().includes(query) ||
                     (b.description && b.description.toLowerCase().includes(query)));
@@ -947,7 +1112,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 };
             }
             case 'get_article_content': {
-                const content = await client.getArticleText(typedArgs.bookmark_id);
+                const content = await client.getArticleText(requirePositiveInteger(typedArgs, 'bookmark_id'));
                 return {
                     content: [
                         {
@@ -958,10 +1123,9 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 };
             }
             case 'get_articles_content_bulk': {
-                const bookmarkIds = typedArgs.bookmark_ids;
+                const bookmarkIds = requireBookmarkIds(typedArgs, MAX_BULK_CONTENT_ITEMS);
                 const results = {};
-                // Fetch articles in parallel for better performance
-                const promises = bookmarkIds.map(async (id) => {
+                await runLimited(bookmarkIds, MAX_CONCURRENCY, async (id) => {
                     try {
                         const content = await client.getArticleText(id);
                         results[id] = { content };
@@ -972,7 +1136,6 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                         };
                     }
                 });
-                await Promise.all(promises);
                 return {
                     content: [
                         {
@@ -1092,6 +1255,9 @@ server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
         // Handle folder-specific resources: instapaper://folder/{folder_id}
         if (uri.startsWith('instapaper://folder/')) {
             const folderId = uri.split('/').pop();
+            if (!folderId || !/^\d+$/.test(folderId)) {
+                throw new Error('Folder resource requires a numeric folder ID');
+            }
             const bookmarks = await client.listBookmarks({ folder: folderId });
             return {
                 contents: [
@@ -1105,7 +1271,14 @@ server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
         }
         // Handle article text: instapaper://article/{bookmark_id}
         if (uri.startsWith('instapaper://article/')) {
-            const bookmarkId = parseInt(uri.split('/').pop() || '0', 10);
+            const bookmarkIdText = uri.split('/').pop();
+            if (!bookmarkIdText || !/^\d+$/.test(bookmarkIdText)) {
+                throw new Error('Article resource requires a numeric bookmark ID');
+            }
+            const bookmarkId = Number(bookmarkIdText);
+            if (!Number.isSafeInteger(bookmarkId) || bookmarkId < 1) {
+                throw new Error('Article resource requires a positive bookmark ID');
+            }
             const text = await client.getArticleText(bookmarkId);
             return {
                 contents: [
