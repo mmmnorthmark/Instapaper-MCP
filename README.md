@@ -101,7 +101,12 @@ INSTAPAPER_CONSUMER_KEY=your_consumer_key_here
 INSTAPAPER_CONSUMER_SECRET=your_consumer_secret_here
 INSTAPAPER_USERNAME=your_instapaper_email@example.com
 INSTAPAPER_PASSWORD=your_instapaper_password
+INSTAPAPER_ENABLE_DESTRUCTIVE_TOOLS=false
+INSTAPAPER_ENABLE_ARCHIVE_RESOURCE=false
+INSTAPAPER_DEBUG_ERRORS=false
 ```
+
+Protect `.env` as a secret file. On macOS/Linux, run `chmod 600 .env` after editing it. If these values are copied into an MCP client config, that config also contains secrets and should have equivalent file permissions.
 
 ### Step 4: Build the Server
 
@@ -136,6 +141,20 @@ Add this to your Claude Desktop configuration file:
 ```
 
 **Important:** Replace `/absolute/path/to/instapaper-mcp-server` with the actual full path.
+
+For better secret hygiene, prefer putting credentials in `.env` and keeping client config files readable only by your OS user. Rotate your Instapaper password and API credentials if either file is accidentally shared.
+
+## Security Defaults
+
+This server exposes personal Instapaper data to any MCP client configured to run it. Treat every connected client as trusted.
+
+- Bookmark list/search responses return reduced metadata instead of raw API objects.
+- Article content responses are capped by `INSTAPAPER_MAX_ARTICLE_CONTENT_LENGTH` and include truncation metadata.
+- Bulk tools are capped by `INSTAPAPER_MAX_BULK_ITEMS` or `INSTAPAPER_MAX_BULK_CONTENT_ITEMS` and use bounded concurrency.
+- Delete tools are hidden and blocked unless `INSTAPAPER_ENABLE_DESTRUCTIVE_TOOLS=true`.
+- The archive resource is hidden and blocked unless `INSTAPAPER_ENABLE_ARCHIVE_RESOURCE=true`.
+- Private bookmark uploads with source labels like `email`, `notebook`, `slack`, or `clipped-text` require `confirm_sensitive: true` because they send potentially sensitive content to Instapaper.
+- Raw upstream API error bodies are hidden from MCP callers unless debug logging is explicitly enabled with `INSTAPAPER_DEBUG_ERRORS=true`; debug logs still redact known credentials.
 
 ### Restart Claude Desktop
 
@@ -389,7 +408,14 @@ Contributions welcome! Please feel free to submit issues or pull requests.
 
 ## Changelog
 
-### v1.2.0 (Latest)
+### v2.0.0 (Latest)
+- Updated MCP SDK and transitive dependencies to clear known production advisories.
+- Added runtime validation, size limits, request timeouts, and bounded bulk concurrency.
+- Minimized bookmark metadata returned to MCP clients and capped article content responses.
+- Disabled destructive delete tools and archive resource exposure by default.
+- Added explicit confirmation for private uploads with common sensitive source labels.
+
+### v1.2.0
 - Added 5 new bulk operation tools with parallel processing:
   - `star_bookmarks_bulk` - Star multiple bookmarks at once
   - `unstar_bookmarks_bulk` - Remove stars from multiple bookmarks

@@ -43,12 +43,23 @@ Add this configuration (replace the path with your actual path):
         "INSTAPAPER_CONSUMER_KEY": "your_key",
         "INSTAPAPER_CONSUMER_SECRET": "your_secret",
         "INSTAPAPER_USERNAME": "your_email",
-        "INSTAPAPER_PASSWORD": "your_password"
+        "INSTAPAPER_PASSWORD": "your_password",
+        "INSTAPAPER_ENABLE_DESTRUCTIVE_TOOLS": "false",
+        "INSTAPAPER_ENABLE_ARCHIVE_RESOURCE": "false"
       }
     }
   }
 }
 ```
+
+The config above contains secrets. Keep the file readable only by your OS user, or keep credentials in `.env` and run `chmod 600 .env` after editing it.
+
+## Security Defaults
+
+- Delete tools are unavailable unless `INSTAPAPER_ENABLE_DESTRUCTIVE_TOOLS=true`.
+- Archive resources are unavailable unless `INSTAPAPER_ENABLE_ARCHIVE_RESOURCE=true`.
+- Bulk operations and full article reads have server-side limits.
+- Private uploads from sources like email, Slack, notebooks, or clipped text require explicit sensitive-content confirmation.
 
 ## Restart Claude Desktop
 
