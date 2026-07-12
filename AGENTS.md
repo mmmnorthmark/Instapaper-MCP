@@ -5,6 +5,7 @@
 - TypeScript MCP server for Instapaper.
 - Source files live in `src/`; committed runtime output lives in `build/`.
 - When changing source, run `npm run build` and commit the matching `build/` artifacts.
+- The `origin` remote is the maintained fork; `upstream` is the source repository.
 
 ## Security Conventions
 
