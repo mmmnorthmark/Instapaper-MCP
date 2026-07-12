@@ -8,7 +8,7 @@
 
 ## Security Conventions
 
-- Treat connected MCP clients as trusted because they can access Matthew's Instapaper account.
+- Treat connected MCP clients as trusted because they can access the configured Instapaper account.
 - Keep destructive delete tools disabled by default with `INSTAPAPER_ENABLE_DESTRUCTIVE_TOOLS=false`.
 - Keep archive resource reads disabled by default with `INSTAPAPER_ENABLE_ARCHIVE_RESOURCE=false`.
 - Preserve runtime validation for every MCP tool/resource argument; schemas are descriptive, not sufficient.
