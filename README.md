@@ -128,13 +128,7 @@ Add this to your Claude Desktop configuration file:
   "mcpServers": {
     "instapaper": {
       "command": "node",
-      "args": ["/absolute/path/to/instapaper-mcp-server/build/index.js"],
-      "env": {
-        "INSTAPAPER_CONSUMER_KEY": "your_consumer_key",
-        "INSTAPAPER_CONSUMER_SECRET": "your_consumer_secret",
-        "INSTAPAPER_USERNAME": "your_email",
-        "INSTAPAPER_PASSWORD": "your_password"
-      }
+      "args": ["/absolute/path/to/instapaper-mcp-server/build/index.js"]
     }
   }
 }
@@ -142,7 +136,9 @@ Add this to your Claude Desktop configuration file:
 
 **Important:** Replace `/absolute/path/to/instapaper-mcp-server` with the actual full path.
 
-For better secret hygiene, prefer putting credentials in `.env` and keeping client config files readable only by your OS user. Rotate your Instapaper password and API credentials if either file is accidentally shared.
+The server loads `.env` from the repository directory even when the MCP client starts it from another working directory. Values explicitly supplied in the MCP client environment take precedence over `.env`.
+
+Keep `.env` readable only by your OS user. Rotate your Instapaper password and API credentials if the file is accidentally shared.
 
 ## Security Defaults
 

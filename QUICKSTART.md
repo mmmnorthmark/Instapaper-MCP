@@ -38,21 +38,13 @@ Add this configuration (replace the path with your actual path):
   "mcpServers": {
     "instapaper": {
       "command": "node",
-      "args": ["/FULL/PATH/TO/instapaper-mcp-server/build/index.js"],
-      "env": {
-        "INSTAPAPER_CONSUMER_KEY": "your_key",
-        "INSTAPAPER_CONSUMER_SECRET": "your_secret",
-        "INSTAPAPER_USERNAME": "your_email",
-        "INSTAPAPER_PASSWORD": "your_password",
-        "INSTAPAPER_ENABLE_DESTRUCTIVE_TOOLS": "false",
-        "INSTAPAPER_ENABLE_ARCHIVE_RESOURCE": "false"
-      }
+      "args": ["/FULL/PATH/TO/instapaper-mcp-server/build/index.js"]
     }
   }
 }
 ```
 
-The config above contains secrets. Keep the file readable only by your OS user, or keep credentials in `.env` and run `chmod 600 .env` after editing it.
+The server loads credentials from the repository's `.env` file regardless of the MCP client's working directory. Run `chmod 600 .env` after editing it. Values explicitly supplied in the MCP client environment take precedence over `.env`.
 
 ## Security Defaults
 
