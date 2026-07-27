@@ -13,8 +13,7 @@ import {
 import { InstapaperClient } from './instapaper-client.js';
 import * as dotenv from 'dotenv';
 
-// Load environment variables
-dotenv.config();
+dotenv.config({ path: new URL('../.env', import.meta.url) });
 
 const MAX_LIST_LIMIT = 500;
 const DEFAULT_LIST_LIMIT = 25;
