@@ -159,3 +159,24 @@ test('requests abort once the timeout elapses', async (t) => {
   const client = makeClient(stub, { requestTimeoutMs: 150 });
   await assert.rejects(() => client.listFolders(), /timed out after 150ms/);
 });
+
+test('verifyCredentials reports success and hits the documented endpoint', async (t) => {
+  const stub = await startStubApi({
+    '/account/verify_credentials': { body: [{ type: 'user', user_id: 7 }] },
+  });
+  t.after(() => stub.close());
+
+  assert.equal(await makeClient(stub).verifyCredentials(), true);
+  // Regression guard: the endpoint is joined onto a baseUrl that already ends
+  // in /api/1, so it must not repeat that prefix.
+  assert.deepEqual(stub.apiPaths(), ['/api/1/account/verify_credentials']);
+});
+
+test('verifyCredentials reports failure when the account check is rejected', async (t) => {
+  const stub = await startStubApi({
+    '/account/verify_credentials': { status: 403, body: { error: 'bad credentials' } },
+  });
+  t.after(() => stub.close());
+
+  assert.equal(await makeClient(stub).verifyCredentials(), false);
+});

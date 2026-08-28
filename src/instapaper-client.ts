@@ -95,7 +95,7 @@ export class InstapaperClient {
    */
   async verifyCredentials(): Promise<boolean> {
     try {
-      await this.makeAuthenticatedRequest('/api/1/account/verify_credentials');
+      await this.makeAuthenticatedRequest('/account/verify_credentials');
       return true;
     } catch {
       return false;
