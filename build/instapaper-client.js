@@ -7,7 +7,7 @@ export class InstapaperClient {
     password;
     oauthToken;
     oauthTokenSecret;
-    baseUrl = 'https://www.instapaper.com/api/1';
+    baseUrl;
     requestTimeoutMs;
     constructor(credentials) {
         this.consumerKey = credentials.consumerKey;
@@ -15,6 +15,7 @@ export class InstapaperClient {
         this.username = credentials.username;
         this.password = credentials.password;
         this.requestTimeoutMs = credentials.requestTimeoutMs || 15000;
+        this.baseUrl = credentials.baseUrl || 'https://www.instapaper.com/api/1';
     }
     /**
      * Authenticate with Instapaper using xAuth to get OAuth tokens

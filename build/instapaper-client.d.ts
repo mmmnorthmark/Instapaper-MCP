@@ -4,6 +4,7 @@ interface InstapaperCredentials {
     username: string;
     password: string;
     requestTimeoutMs?: number;
+    baseUrl?: string;
 }
 interface Bookmark {
     bookmark_id: number;

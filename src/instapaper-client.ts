@@ -7,6 +7,7 @@ interface InstapaperCredentials {
   username: string;
   password: string;
   requestTimeoutMs?: number;
+  baseUrl?: string; // Override the API root; used by tests to target a local server.
 }
 
 interface OAuthTokens {
@@ -48,7 +49,7 @@ export class InstapaperClient {
   private password: string;
   private oauthToken?: string;
   private oauthTokenSecret?: string;
-  private baseUrl = 'https://www.instapaper.com/api/1';
+  private baseUrl: string;
   private requestTimeoutMs: number;
 
   constructor(credentials: InstapaperCredentials) {
@@ -57,6 +58,7 @@ export class InstapaperClient {
     this.username = credentials.username;
     this.password = credentials.password;
     this.requestTimeoutMs = credentials.requestTimeoutMs || 15000;
+    this.baseUrl = credentials.baseUrl || 'https://www.instapaper.com/api/1';
   }
 
   /**
