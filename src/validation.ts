@@ -96,6 +96,15 @@ export function requirePositiveInteger(args: Record<string, unknown>, key: strin
   return value as number;
 }
 
+export function requireNonNegativeInteger(args: Record<string, unknown>, key: string): number {
+  const value = args[key];
+  if (!Number.isSafeInteger(value) || (value as number) < 0) {
+    throw new Error(`${key} must be a non-negative integer`);
+  }
+
+  return value as number;
+}
+
 export function optionalPositiveInteger(args: Record<string, unknown>, key: string): number | undefined {
   const value = args[key];
   if (value === undefined || value === null) return undefined;

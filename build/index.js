@@ -4,7 +4,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { CallToolRequestSchema, ListToolsRequestSchema, ListResourcesRequestSchema, ReadResourceRequestSchema, ListPromptsRequestSchema, GetPromptRequestSchema, } from '@modelcontextprotocol/sdk/types.js';
 import { InstapaperClient } from './instapaper-client.js';
 import * as dotenv from 'dotenv';
-import { MAX_LIST_LIMIT, readPositiveIntEnv, getArguments, optionalString, requireString, requireUrl, optionalFolder, requirePositiveInteger, optionalPositiveInteger, optionalListLimit, requireProgress, requireBookmarkIds, runLimited, summarizeBookmark, summarizeBookmarks, truncateText, assertSensitivePrivateUploadConfirmed, } from './validation.js';
+import { MAX_LIST_LIMIT, readPositiveIntEnv, getArguments, optionalString, requireString, requireUrl, optionalFolder, requirePositiveInteger, requireNonNegativeInteger, optionalPositiveInteger, optionalListLimit, requireProgress, requireBookmarkIds, runLimited, summarizeBookmark, summarizeBookmarks, truncateText, assertSensitivePrivateUploadConfirmed, } from './validation.js';
 dotenv.config({ path: new URL('../.env', import.meta.url) });
 const MAX_BULK_ITEMS = readPositiveIntEnv('INSTAPAPER_MAX_BULK_ITEMS', 25);
 const MAX_BULK_CONTENT_ITEMS = readPositiveIntEnv('INSTAPAPER_MAX_BULK_CONTENT_ITEMS', 5);
@@ -519,7 +519,8 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
                     },
                     position: {
                         type: 'number',
-                        description: 'Position in the article (character offset)',
+                        description: 'Position in the article (character offset, 0 = start of article)',
+                        minimum: 0,
                     },
                 },
                 required: ['bookmark_id', 'text', 'position'],
@@ -953,7 +954,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 };
             }
             case 'add_highlight': {
-                const highlight = await client.addHighlight(requirePositiveInteger(typedArgs, 'bookmark_id'), requireString(typedArgs, 'text', MAX_HIGHLIGHT_TEXT_LENGTH), requirePositiveInteger(typedArgs, 'position'));
+                const highlight = await client.addHighlight(requirePositiveInteger(typedArgs, 'bookmark_id'), requireString(typedArgs, 'text', MAX_HIGHLIGHT_TEXT_LENGTH), requireNonNegativeInteger(typedArgs, 'position'));
                 return {
                     content: [
                         {

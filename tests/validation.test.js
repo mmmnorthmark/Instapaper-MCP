@@ -203,3 +203,16 @@ test('truncateText clips oversized text and reports what was dropped', () => {
   const long = v.truncateText('abcdefghij', 4);
   assert.deepEqual(long, { text: 'abcd', truncated: true, originalLength: 10, returnedLength: 4 });
 });
+
+test('requireNonNegativeInteger accepts zero but still rejects bad input', () => {
+  // A highlight at the very start of an article has position 0, so zero must
+  // be a legal offset even though bookmark and folder IDs start at 1.
+  assert.equal(v.requireNonNegativeInteger({ position: 0 }, 'position'), 0);
+  assert.equal(v.requireNonNegativeInteger({ position: 2500 }, 'position'), 2500);
+  for (const position of [-1, 1.5, '0', NaN, Infinity, undefined, null]) {
+    assert.throws(
+      () => v.requireNonNegativeInteger({ position }, 'position'),
+      /position must be a non-negative integer/
+    );
+  }
+});

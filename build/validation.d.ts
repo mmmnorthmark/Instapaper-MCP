@@ -15,6 +15,7 @@ export declare function requireString(args: Record<string, unknown>, key: string
 export declare function requireUrl(args: Record<string, unknown>, key: string): string;
 export declare function optionalFolder(args: Record<string, unknown>, key: string): string | undefined;
 export declare function requirePositiveInteger(args: Record<string, unknown>, key: string): number;
+export declare function requireNonNegativeInteger(args: Record<string, unknown>, key: string): number;
 export declare function optionalPositiveInteger(args: Record<string, unknown>, key: string): number | undefined;
 export declare function optionalListLimit(args: Record<string, unknown>): number;
 export declare function requireProgress(args: Record<string, unknown>): number;

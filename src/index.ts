@@ -23,6 +23,7 @@ import {
   requireUrl,
   optionalFolder,
   requirePositiveInteger,
+  requireNonNegativeInteger,
   optionalPositiveInteger,
   optionalListLimit,
   requireProgress,
@@ -564,7 +565,8 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
             },
             position: {
               type: 'number',
-              description: 'Position in the article (character offset)',
+              description: 'Position in the article (character offset, 0 = start of article)',
+              minimum: 0,
             },
           },
           required: ['bookmark_id', 'text', 'position'],
@@ -1062,7 +1064,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         const highlight = await client.addHighlight(
           requirePositiveInteger(typedArgs, 'bookmark_id'),
           requireString(typedArgs, 'text', MAX_HIGHLIGHT_TEXT_LENGTH),
-          requirePositiveInteger(typedArgs, 'position')
+          requireNonNegativeInteger(typedArgs, 'position')
         );
         return {
           content: [

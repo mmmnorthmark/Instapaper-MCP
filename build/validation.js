@@ -73,6 +73,13 @@ export function requirePositiveInteger(args, key) {
     }
     return value;
 }
+export function requireNonNegativeInteger(args, key) {
+    const value = args[key];
+    if (!Number.isSafeInteger(value) || value < 0) {
+        throw new Error(`${key} must be a non-negative integer`);
+    }
+    return value;
+}
 export function optionalPositiveInteger(args, key) {
     const value = args[key];
     if (value === undefined || value === null)
