@@ -12,6 +12,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import { InstapaperClient } from './instapaper-client.js';
 import * as dotenv from 'dotenv';
+import { readFileSync } from 'node:fs';
 import {
   MAX_LIST_LIMIT,
   DEFAULT_LIST_LIMIT,
@@ -37,6 +38,13 @@ import {
 
 
 dotenv.config({ path: new URL('../.env', import.meta.url) });
+
+// Report the published package version to MCP clients. Read at runtime from
+// the same project-relative anchor as .env so it cannot drift from the
+// version that was actually shipped.
+const packageJson = JSON.parse(
+  readFileSync(new URL('../package.json', import.meta.url), 'utf8')
+) as { version: string };
 
 const MAX_BULK_ITEMS = readPositiveIntEnv('INSTAPAPER_MAX_BULK_ITEMS', 25);
 const MAX_BULK_CONTENT_ITEMS = readPositiveIntEnv('INSTAPAPER_MAX_BULK_CONTENT_ITEMS', 5);
@@ -88,7 +96,7 @@ const client = new InstapaperClient({
 const server = new Server(
   {
     name: 'instapaper-mcp-server',
-    version: '1.0.0',
+    version: packageJson.version,
   },
   {
     capabilities: {
