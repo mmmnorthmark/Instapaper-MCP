@@ -4,9 +4,8 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { CallToolRequestSchema, ListToolsRequestSchema, ListResourcesRequestSchema, ReadResourceRequestSchema, ListPromptsRequestSchema, GetPromptRequestSchema, } from '@modelcontextprotocol/sdk/types.js';
 import { InstapaperClient } from './instapaper-client.js';
 import * as dotenv from 'dotenv';
+import { MAX_LIST_LIMIT, readPositiveIntEnv, getArguments, optionalString, requireString, requireUrl, optionalFolder, requirePositiveInteger, optionalPositiveInteger, optionalListLimit, requireProgress, requireBookmarkIds, runLimited, summarizeBookmark, summarizeBookmarks, truncateText, assertSensitivePrivateUploadConfirmed, } from './validation.js';
 dotenv.config({ path: new URL('../.env', import.meta.url) });
-const MAX_LIST_LIMIT = 500;
-const DEFAULT_LIST_LIMIT = 25;
 const MAX_BULK_ITEMS = readPositiveIntEnv('INSTAPAPER_MAX_BULK_ITEMS', 25);
 const MAX_BULK_CONTENT_ITEMS = readPositiveIntEnv('INSTAPAPER_MAX_BULK_CONTENT_ITEMS', 5);
 const MAX_CONCURRENCY = readPositiveIntEnv('INSTAPAPER_MAX_CONCURRENCY', 5);
@@ -21,167 +20,9 @@ const MAX_ARTICLE_CONTENT_LENGTH = readPositiveIntEnv('INSTAPAPER_MAX_ARTICLE_CO
 const ENABLE_ARCHIVE_RESOURCE = process.env.INSTAPAPER_ENABLE_ARCHIVE_RESOURCE === 'true';
 const ENABLE_DESTRUCTIVE_TOOLS = process.env.INSTAPAPER_ENABLE_DESTRUCTIVE_TOOLS === 'true';
 const DESTRUCTIVE_TOOL_NAMES = new Set(['delete_bookmark', 'delete_folder', 'delete_highlight']);
-const SENSITIVE_PRIVATE_SOURCE_LABELS = new Set(['email', 'slack', 'notebook', 'clipped-text']);
-function readPositiveIntEnv(name, defaultValue) {
-    const rawValue = process.env[name];
-    if (!rawValue)
-        return defaultValue;
-    const value = Number(rawValue);
-    if (!Number.isSafeInteger(value) || value < 1) {
-        throw new Error(`${name} must be a positive integer`);
-    }
-    return value;
-}
-function getArguments(args) {
-    if (!args || typeof args !== 'object' || Array.isArray(args)) {
-        return {};
-    }
-    return args;
-}
-function optionalString(args, key, maxLength) {
-    const value = args[key];
-    if (value === undefined || value === null)
-        return undefined;
-    if (typeof value !== 'string') {
-        throw new Error(`${key} must be a string`);
-    }
-    if (value.length > maxLength) {
-        throw new Error(`${key} must be ${maxLength} characters or fewer`);
-    }
-    return value;
-}
-function requireString(args, key, maxLength) {
-    const value = optionalString(args, key, maxLength);
-    if (!value) {
-        throw new Error(`${key} is required`);
-    }
-    return value;
-}
-function requireUrl(args, key) {
-    const value = requireString(args, key, 4000);
-    let parsed;
-    try {
-        parsed = new URL(value);
-    }
-    catch {
-        throw new Error(`${key} must be a valid URL`);
-    }
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-        throw new Error(`${key} must use http or https`);
-    }
-    return value;
-}
-function optionalFolder(args, key) {
-    const value = optionalString(args, key, 120);
-    if (!value)
-        return undefined;
-    if (!/^(unread|archive|starred|\d+)$/.test(value)) {
-        throw new Error(`${key} must be unread, archive, starred, or a numeric folder ID`);
-    }
-    return value;
-}
-function requirePositiveInteger(args, key) {
-    const value = args[key];
-    if (!Number.isSafeInteger(value) || value < 1) {
-        throw new Error(`${key} must be a positive integer`);
-    }
-    return value;
-}
-function optionalPositiveInteger(args, key) {
-    const value = args[key];
-    if (value === undefined || value === null)
-        return undefined;
-    return requirePositiveInteger(args, key);
-}
-function optionalListLimit(args) {
-    const value = args.limit;
-    if (value === undefined || value === null)
-        return DEFAULT_LIST_LIMIT;
-    if (!Number.isSafeInteger(value) || value < 1 || value > MAX_LIST_LIMIT) {
-        throw new Error(`limit must be an integer from 1 to ${MAX_LIST_LIMIT}`);
-    }
-    return value;
-}
-function requireProgress(args) {
-    const value = args.progress;
-    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) {
-        throw new Error('progress must be a finite number from 0 to 1');
-    }
-    return value;
-}
-function requireBookmarkIds(args, maxItems) {
-    const value = args.bookmark_ids;
-    if (!Array.isArray(value)) {
-        throw new Error('bookmark_ids must be an array');
-    }
-    if (value.length < 1) {
-        throw new Error('bookmark_ids must contain at least one ID');
-    }
-    if (value.length > maxItems) {
-        throw new Error(`bookmark_ids must contain ${maxItems} IDs or fewer`);
-    }
-    const deduped = Array.from(new Set(value));
-    for (const id of deduped) {
-        if (!Number.isSafeInteger(id) || id < 1) {
-            throw new Error('bookmark_ids must contain only positive integers');
-        }
-    }
-    return deduped;
-}
-async function runLimited(items, limit, worker) {
-    const results = [];
-    let nextIndex = 0;
-    async function runWorker() {
-        while (nextIndex < items.length) {
-            const currentIndex = nextIndex;
-            nextIndex += 1;
-            results[currentIndex] = await worker(items[currentIndex]);
-        }
-    }
-    const workerCount = Math.min(limit, items.length);
-    await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
-    return results;
-}
-function summarizeBookmark(bookmark) {
-    return {
-        bookmark_id: bookmark.bookmark_id,
-        title: bookmark.title,
-        url: bookmark.url,
-        description: bookmark.description,
-        time: bookmark.time,
-        starred: bookmark.starred,
-        folder: bookmark.folder,
-        progress: bookmark.progress,
-        private_source: bookmark.private_source,
-    };
-}
-function summarizeBookmarks(bookmarks) {
-    return bookmarks.map(summarizeBookmark);
-}
-function truncateText(text, maxLength) {
-    if (text.length <= maxLength) {
-        return {
-            text,
-            truncated: false,
-            originalLength: text.length,
-            returnedLength: text.length,
-        };
-    }
-    return {
-        text: text.slice(0, maxLength),
-        truncated: true,
-        originalLength: text.length,
-        returnedLength: maxLength,
-    };
-}
 function assertDestructiveToolsEnabled(toolName) {
     if (!ENABLE_DESTRUCTIVE_TOOLS) {
         throw new Error(`${toolName} is disabled. Set INSTAPAPER_ENABLE_DESTRUCTIVE_TOOLS=true to enable destructive tools.`);
-    }
-}
-function assertSensitivePrivateUploadConfirmed(sourceLabel, args) {
-    if (SENSITIVE_PRIVATE_SOURCE_LABELS.has(sourceLabel.toLowerCase()) && args.confirm_sensitive !== true) {
-        throw new Error(`Private bookmark source "${sourceLabel}" may contain sensitive content. Set confirm_sensitive=true to upload it to Instapaper.`);
     }
 }
 // Validate required environment variables
