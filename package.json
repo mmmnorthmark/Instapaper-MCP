@@ -12,7 +12,8 @@
     "watch": "tsc --watch",
     "test": "npm run build && node --test \"tests/*.test.js\"",
     "prepare": "npm run build",
-    "inspector": "npx @modelcontextprotocol/inspector build/index.js"
+    "inspector": "npx @modelcontextprotocol/inspector build/index.js",
+    "start": "node build/http.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
