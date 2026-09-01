@@ -108,6 +108,10 @@ export const client = new InstapaperClient({
   username: process.env.INSTAPAPER_USERNAME!,
   password: process.env.INSTAPAPER_PASSWORD!,
   requestTimeoutMs: INSTAPAPER_REQUEST_TIMEOUT_MS,
+  // Unset in every real deployment; the client falls back to the production
+  // API root. Exists so an end-to-end test can point a whole server process
+  // at a local stub instead of Matthew's live Instapaper account.
+  baseUrl: process.env.INSTAPAPER_API_BASE_URL,
 });
 
 

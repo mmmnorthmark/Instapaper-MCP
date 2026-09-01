@@ -78,6 +78,15 @@ export async function startStubApi(routes = {}) {
     /** Paths hit by the client, with the OAuth handshake filtered out. */
     apiPaths: () => requests.map((r) => r.path).filter((p) => !p.endsWith('/oauth/access_token')),
     close: () => new Promise((resolve) => server.close(resolve)),
+    /**
+     * Drop the listener and every open socket without waiting. server.close()
+     * alone hangs while a keep-alive connection is still open, which is the
+     * normal state when the client under test is a killed child process.
+     */
+    closeNow: () => {
+      server.closeAllConnections();
+      server.close();
+    },
   };
 }
 
