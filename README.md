@@ -305,14 +305,55 @@ npm run inspector
 ```
 instapaper-mcp-server/
 ├── src/
-│   ├── index.ts              # Main MCP server
-│   └── instapaper-client.ts  # Instapaper API client
-├── build/                     # Compiled JavaScript
+│   ├── mcp-server.ts         # Every tool, resource and prompt
+│   ├── index.ts              # stdio entry point (local installs)
+│   ├── http.ts               # HTTP entry point (Cloud Run)
+│   ├── instapaper-client.ts  # Instapaper API client
+│   ├── validation.ts         # Runtime argument checks
+│   ├── logger.ts             # Level-aware, stderr-only
+│   ├── auth/                 # Google OAuth broker, identity, RBAC
+│   ├── storage/              # Firestore-backed OAuth stores
+│   └── tools/toolRisk.ts     # Per-tool role + annotation table
+├── scripts/gen-role-env.js   # Roster -> role env lines
+├── tests/                     # node --test suite
+├── build/                     # Compiled JavaScript (committed)
+├── Dockerfile                 # Cloud Run image
+├── cloudbuild.yaml            # Dev: build + deploy on push to main
+├── cloudbuild-prod.yaml       # Prod: build + deploy on tag v*
 ├── .env                       # Your credentials (git-ignored)
 ├── .env.example              # Template
 ├── package.json
 └── tsconfig.json
 ```
+
+## Running as a Hosted Server
+
+Alongside the stdio transport above, this server can run over HTTP as its own
+OAuth 2.1 authorization server, which is what lets several people reach it
+through a Cloudflare MCP portal instead of each running a local copy.
+
+```bash
+npm start           # node build/http.js, listening on $PORT (default 8787)
+curl localhost:8787/health
+```
+
+The two transports share one tool surface (`src/mcp-server.ts`), so nothing
+about the tools changes between them. What the HTTP transport adds:
+
+| | |
+|---|---|
+| **Transport** | Streamable HTTP, stateless — a fresh server per request, so a scale-to-zero cold start is invisible to clients. `GET`/`DELETE /mcp` answer 405. |
+| **Authentication** | Google OAuth, brokered by this server. `ALLOWED_GOOGLE_EMAILS` is the gate every user passes; an unlisted address is refused before anything else runs. |
+| **Authorization** | Per-tool role tiers — reader, writer, admin — from `IDENTITY_ROLE_*_EMAILS`. Every tool is classified in `src/tools/toolRisk.ts`; the three deletes require admin. With no tiers set, RBAC is off and the stdio behavior is unchanged. |
+| **Persistence** | OAuth client registrations and in-flight authorization codes go to Firestore. In-memory storage is fine locally and wrong on Cloud Run, where a cold start would drop the portal's registration. |
+
+⚠️ **This server holds one Instapaper account.** Role tiers decide who may call
+which tools; they do not partition the data. Everyone authorized reads and
+writes the same library.
+
+See `.env.example` for the full variable list, and `AGENTS.md` for the rules
+that are easy to get wrong. The GCP deployment itself lives in the sibling
+`instapaper-mcp-gcp-deployment` repo.
 
 ## Troubleshooting
 
