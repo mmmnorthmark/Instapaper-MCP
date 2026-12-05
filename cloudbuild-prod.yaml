@@ -1,0 +1,53 @@
+# Build → push → update articles on every git tag v*.
+#
+# Read by the 'articles-prod-on-tag' Cloud Build trigger.
+# Trigger fires on tags matching ^v.*$ pushed to GitHub
+# (e.g., `git tag v0.1.3 && git push origin v0.1.3`).
+#
+# Image is tagged with the git tag itself ($TAG_NAME) so prod's running
+# image name is human-readable: articles:v0.1.3.
+#
+# `services update` (not `deploy`) preserves env vars, secret refs, and
+# scaling config that the prod service already has — we only swap the
+# image. Whatever ALLOWED_GOOGLE_EMAILS list and Firestore wiring is on
+# the service stays put.
+
+steps:
+  - id: build
+    name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - --platform=linux/amd64
+      - -t
+      - gcr.io/$PROJECT_ID/articles:$TAG_NAME
+      - -t
+      - gcr.io/$PROJECT_ID/articles:latest
+      - .
+
+  - id: push-tag
+    name: gcr.io/cloud-builders/docker
+    args: [push, gcr.io/$PROJECT_ID/articles:$TAG_NAME]
+
+  - id: push-latest
+    name: gcr.io/cloud-builders/docker
+    args: [push, gcr.io/$PROJECT_ID/articles:latest]
+
+  - id: deploy-prod
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk
+    entrypoint: gcloud
+    args:
+      - run
+      - services
+      - update
+      - articles
+      - --image=gcr.io/$PROJECT_ID/articles:$TAG_NAME
+      - --region=us-central1
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+
+images:
+  - gcr.io/$PROJECT_ID/articles:$TAG_NAME
+  - gcr.io/$PROJECT_ID/articles:latest
+
+timeout: 1200s

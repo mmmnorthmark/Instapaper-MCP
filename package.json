@@ -1,6 +1,6 @@
 {
   "name": "instapaper-mcp-server",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "description": "A comprehensive MCP server for Instapaper integration",
   "type": "module",
   "main": "build/index.js",
@@ -12,15 +12,24 @@
     "watch": "tsc --watch",
     "test": "npm run build && node --test \"tests/*.test.js\"",
     "prepare": "npm run build",
-    "inspector": "npx @modelcontextprotocol/inspector build/index.js"
+    "inspector": "npx @modelcontextprotocol/inspector build/index.js",
+    "start": "node build/http.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
+    "cors": "^2.8.6",
     "dotenv": "^16.4.5",
+    "express": "^5.2.1",
+    "jose": "^6.2.10",
+    "keyv": "^5.6.0",
+    "keyv-firestore": "^2.1.0",
     "node-fetch": "^3.3.2",
     "oauth-1.0a": "^2.2.6"
   },
   "devDependencies": {
+    "@keyv/sqlite": "^4.0.8",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
     "@types/node": "^20.11.24",
     "typescript": "^5.3.3"
   },
@@ -30,5 +39,9 @@
     "model-context-protocol"
   ],
   "author": "",
-  "license": "MIT"
+  "license": "MIT",
+  "overrides": {
+    "protobufjs": "^7.6.6",
+    "@grpc/grpc-js": "^1.14.0"
+  }
 }
